@@ -189,6 +189,6 @@ export default function AuthModal({ mode, userType, onClose }: AuthModalProps) {
           </div>
         </div>
       </div>
-    </div>
-  );
+    </div>
+  );
 }

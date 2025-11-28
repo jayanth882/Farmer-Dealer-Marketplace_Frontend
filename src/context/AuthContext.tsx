@@ -31,7 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email,
       type,
       location: 'Mumbai, Maharashtra',
-      phone: '+91 9876543210'
+      phone: '‪+91 9876543210‬'
     });
   };
 
@@ -65,5 +65,5 @@ export function useAuth() {
   if (context === undefined) {
     throw new Error('useAuth must be used within an AuthProvider');
   }
-  return context;
+  return context;
 }
