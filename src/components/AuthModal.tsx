@@ -10,6 +10,7 @@ interface AuthModalProps {
 
 export default function AuthModal({ mode, userType, onClose }: AuthModalProps) {
   const { login, register } = useAuth();
+
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -20,22 +21,41 @@ export default function AuthModal({ mode, userType, onClose }: AuthModalProps) {
     experience: ''
   });
 
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (mode === 'login') {
-      await login(formData.email, formData.password, userType);
-    } else {
-      await register({
-        ...formData,
-        type: userType
-      });
+    setError(null);
+    setLoading(true);
+
+    try {
+      if (mode === 'login') {
+        // email is used as "username" in backend
+        await login(formData.email, formData.password, userType);
+      } else {
+        await register({
+          ...formData,
+          type: userType
+        });
+      }
+
+      // ✅ only close modal on success
+      onClose();
+    } catch (err: any) {
+      // ✅ show backend error or fallback message
+      const message =
+        err?.message ||
+        'Something went wrong. Please check your details and try again.';
+      setError(message);
+    } finally {
+      setLoading(false);
     }
-    
-    onClose();
   };
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+  const handleChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
+  ) => {
     setFormData(prev => ({
       ...prev,
       [e.target.name]: e.target.value
@@ -65,7 +85,10 @@ export default function AuthModal({ mode, userType, onClose }: AuthModalProps) {
           <form onSubmit={handleSubmit} className="space-y-6">
             {mode === 'register' && (
               <div className="relative">
-                <User className="absolute left-3 top-1/2 transform -translate-y-1/2 text-green-500" size={20} />
+                <User
+                  className="absolute left-3 top-1/2 transform -translate-y-1/2 text-green-500"
+                  size={20}
+                />
                 <input
                   type="text"
                   name="name"
@@ -79,7 +102,10 @@ export default function AuthModal({ mode, userType, onClose }: AuthModalProps) {
             )}
 
             <div className="relative">
-              <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 text-green-500" size={20} />
+              <Mail
+                className="absolute left-3 top-1/2 transform -translate-y-1/2 text-green-500"
+                size={20}
+              />
               <input
                 type="email"
                 name="email"
@@ -92,7 +118,10 @@ export default function AuthModal({ mode, userType, onClose }: AuthModalProps) {
             </div>
 
             <div className="relative">
-              <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 text-green-500" size={20} />
+              <Lock
+                className="absolute left-3 top-1/2 transform -translate-y-1/2 text-green-500"
+                size={20}
+              />
               <input
                 type="password"
                 name="password"
@@ -107,7 +136,10 @@ export default function AuthModal({ mode, userType, onClose }: AuthModalProps) {
             {mode === 'register' && (
               <>
                 <div className="relative">
-                  <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 text-green-500" size={20} />
+                  <Phone
+                    className="absolute left-3 top-1/2 transform -translate-y-1/2 text-green-500"
+                    size={20}
+                  />
                   <input
                     type="tel"
                     name="phone"
@@ -120,8 +152,11 @@ export default function AuthModal({ mode, userType, onClose }: AuthModalProps) {
                 </div>
 
                 <div className="relative">
-                  <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 text-green-500" size={20} />
-                  <input
+                  <MapPin
+                    className="absolute left-3 top-1/2 transform -translate-y-1/2 text-green-500"
+                    size={20}
+                  />
+                <input
                     type="text"
                     name="location"
                     placeholder="Location (City, State)"
@@ -163,32 +198,26 @@ export default function AuthModal({ mode, userType, onClose }: AuthModalProps) {
 
             <button
               type="submit"
-              className="w-full px-6 py-3 bg-gradient-to-r from-green-600 to-emerald-600 text-white rounded-xl hover:from-green-700 hover:to-emerald-700 transition-all duration-200 font-semibold shadow-lg hover:shadow-xl transform hover:scale-105"
+              disabled={loading}
+              className="w-full px-6 py-3 bg-gradient-to-r from-green-600 to-emerald-600 text-white rounded-xl hover:from-green-700 hover:to-emerald-700 transition-all duration-200 font-semibold shadow-lg hover:shadow-xl transform hover:scale-105 disabled:opacity-70 disabled:cursor-not-allowed"
             >
-              {mode === 'login' ? 'Sign In' : 'Create Account'}
+              {loading
+                ? mode === 'login'
+                  ? 'Signing In...'
+                  : 'Creating Account...'
+                : mode === 'login'
+                ? 'Sign In'
+                : 'Create Account'}
             </button>
-          </form>
 
-          <div className="mt-6 text-center">
-            <p className="text-green-600">
-              {mode === 'login' ? "Don't have an account?" : 'Already have an account?'}
-              <button
-                onClick={() => {
-                  // Toggle between login and register
-                  const newMode = mode === 'login' ? 'register' : 'login';
-                  onClose();
-                  setTimeout(() => {
-                    onAuthClick(userType, newMode);
-                  }, 100);
-                }}
-                className="ml-2 text-green-700 font-semibold hover:text-green-800 transition-colors duration-200"
-              >
-                {mode === 'login' ? 'Sign up' : 'Sign in'}
-              </button>
-            </p>
-          </div>
+            {error && (
+              <p className="text-red-600 text-sm text-center mt-2">
+                {error}
+              </p>
+            )}
+          </form>
         </div>
       </div>
-    </div>
-  );
+    </div>
+  );
 }

@@ -1,20 +1,229 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Plus, Package, TrendingUp, Clock, Eye } from 'lucide-react';
 import ProductForm from './ProductForm';
 import ProductCard from './ProductCard';
-import { useProducts } from '../context/ProductContext';
+import { useAuth } from '../context/AuthContext';
+
+const API_BASE_URL = 'http://localhost:8080';
+
+type AuctionStatus = 'active' | 'completed';
+
+interface AuctionProduct {
+  id: number; // auctionId
+  name: string;
+  description: string;
+  category?: string;
+  basePrice: number;
+  quantity: number;
+  unit?: string;
+  auctionEndTime: string;
+  imageUrl: string;
+  status: AuctionStatus;
+  currentBid?: number;
+  bids?: any[];
+  farmerName?: string;
+
+  // winner info for completed sales
+  buyerEmail?: string;
+  buyerName?: string;
+  buyerPhone?: string;
+}
+
+interface CompletedSaleDto {
+  auctionId: number;
+  productId: number;
+  productName: string;
+  productDescription?: string;
+  imagePath?: string;
+  quantity?: number;
+  basePrice: number;
+  finalPrice: number;
+  endTime: string;
+  buyerEmail: string;
+
+  // maybe extra fields
+  buyerName?: string;
+  buyerPhone?: string;
+}
+
+// helper: map backend image path → full URL
+const buildImageUrl = (imagePath?: string) => {
+  const fallback =
+    'https://images.pexels.com/photos/1300972/pexels-photo-1300972.jpeg';
+
+  if (!imagePath || typeof imagePath !== 'string') return fallback;
+  if (imagePath.startsWith('http')) return imagePath;
+
+  // ensure exactly one slash between API_BASE_URL and path
+  return `${API_BASE_URL}${imagePath.startsWith('/') ? '' : '/'}${imagePath}`;
+};
 
 export default function FarmerDashboard() {
-  const [showProductForm, setShowProductForm] = useState(false);
-  const [selectedTab, setSelectedTab] = useState<'active' | 'completed' | 'add'>('active');
-  const { products, addProduct } = useProducts();
+  const [selectedTab, setSelectedTab] =
+    useState<'active' | 'completed' | 'add'>('active');
+  const [activeProducts, setActiveProducts] = useState<AuctionProduct[]>([]);
+  const [completedProducts, setCompletedProducts] = useState<AuctionProduct[]>([]);
+  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
 
-  const farmerProducts = products.filter(p => p.farmerId === 'current-farmer');
-  const activeProducts = farmerProducts.filter(p => p.status === 'active');
-  const completedProducts = farmerProducts.filter(p => p.status === 'completed');
+  const farmerEmail = user?.email || '';
 
-  const totalRevenue = completedProducts.reduce((sum, product) => sum + (product.currentBid || product.basePrice), 0);
+  // ---- helpers to load data from backend ----
+  const loadActiveAuctions = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auctions/active`);
+      if (!res.ok) return;
+      const data = (await res.json()) as any[];
+
+      const mapped: AuctionProduct[] = data.map(a => {
+        const highestBid =
+          a.currentHighestBid ??
+          a.highestBid ??
+          a.highestBidAmount ??
+          a.currentBid ??
+          a.finalPrice ??
+          a.price ??
+          a.basePrice;
+
+        const quantity =
+          a.quantity ??
+          a.productQuantity ??
+          a.availableQuantity ??
+          a.stockQuantity ??
+          0;
+
+        const imagePath =
+          a.imagePath ??
+          a.imageUrl ??
+          a.image ??
+          a.productImagePath ??
+          a.productImage ??
+          '';
+
+        const endTime =
+          a.endTime ??
+          a.auctionEndTime ??
+          a.closeTime ??
+          a.closingTime ??
+          '';
+
+        return {
+          id: a.auctionId,
+          name: a.productName,
+          description: a.productDescription || '',
+          category: a.category || 'general',
+          basePrice: a.basePrice,
+          quantity,
+          unit: a.unit || 'kg',
+          auctionEndTime: endTime,
+          imageUrl: buildImageUrl(imagePath),
+          status: 'active',
+          currentBid: highestBid,
+          bids: [],
+          farmerName: a.farmerName || 'You',
+        };
+      });
+
+      setActiveProducts(mapped);
+    } catch {
+      // ignore
+    }
+  };
+
+  const loadCompletedSales = async () => {
+    if (!farmerEmail) {
+      setCompletedProducts([]);
+      return;
+    }
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/api/farmers/${encodeURIComponent(
+          farmerEmail
+        )}/completed-sales`
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as CompletedSaleDto[];
+
+      const mapped: AuctionProduct[] = data.map(sale => {
+        const imagePath =
+          sale.imagePath ??
+          (sale as any).imageUrl ??
+          (sale as any).image ??
+          '';
+
+        const endTime =
+          sale.endTime ??
+          (sale as any).auctionEndTime ??
+          (sale as any).closeTime ??
+          '';
+
+        const finalPrice =
+          sale.finalPrice ??
+          (sale as any).highestBid ??
+          (sale as any).price ??
+          sale.basePrice;
+
+        const quantity =
+          sale.quantity ??
+          (sale as any).productQuantity ??
+          (sale as any).availableQuantity ??
+          0;
+
+        const buyerName =
+          sale.buyerName ??
+          (sale as any).buyerUsername ??
+          (sale as any).buyerName ??
+          '';
+
+        const buyerPhone =
+          sale.buyerPhone ??
+          (sale as any).buyerMobile ??
+          (sale as any).buyerPhoneNumber ??
+          (sale as any).phoneNumber ??
+          '';
+
+        return {
+          id: sale.auctionId,
+          name: sale.productName,
+          description: sale.productDescription || '',
+          category: 'completed',
+          basePrice: sale.basePrice,
+          quantity,
+          unit: 'kg',
+          auctionEndTime: endTime,
+          imageUrl: buildImageUrl(imagePath),
+          status: 'completed',
+          currentBid: finalPrice,
+          bids: [],
+          farmerName: user?.name || 'You',
+          buyerEmail: sale.buyerEmail,
+          buyerName,
+          buyerPhone,
+        };
+      });
+
+      setCompletedProducts(mapped);
+    } catch {
+      // ignore
+    }
+  };
+
+  const loadAll = async () => {
+    setLoading(true);
+    await Promise.all([loadActiveAuctions(), loadCompletedSales()]);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, [farmerEmail]);
+
+  const totalRevenue = completedProducts.reduce(
+    (sum, product) => sum + (product.currentBid || product.basePrice),
+    0
+  );
   const activeAuctions = activeProducts.length;
+  const farmerProducts = [...activeProducts, ...completedProducts];
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-50">
@@ -25,7 +234,9 @@ export default function FarmerDashboard() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-green-600 text-sm font-medium">Total Revenue</p>
-                <p className="text-3xl font-bold text-green-800">₹{totalRevenue.toLocaleString()}</p>
+                <p className="text-3xl font-bold text-green-800">
+                  ₹{totalRevenue.toLocaleString()}
+                </p>
               </div>
               <TrendingUp className="h-8 w-8 text-green-600" />
             </div>
@@ -34,8 +245,12 @@ export default function FarmerDashboard() {
           <div className="bg-white/70 backdrop-blur-lg rounded-2xl p-6 shadow-lg border border-emerald-200/50">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-emerald-600 text-sm font-medium">Active Auctions</p>
-                <p className="text-3xl font-bold text-emerald-800">{activeAuctions}</p>
+                <p className="text-emerald-600 text-sm font-medium">
+                  Active Auctions
+                </p>
+                <p className="text-3xl font-bold text-emerald-800">
+                  {activeAuctions}
+                </p>
               </div>
               <Clock className="h-8 w-8 text-emerald-600" />
             </div>
@@ -45,7 +260,9 @@ export default function FarmerDashboard() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-teal-600 text-sm font-medium">Total Products</p>
-                <p className="text-3xl font-bold text-teal-800">{farmerProducts.length}</p>
+                <p className="text-3xl font-bold text-teal-800">
+                  {farmerProducts.length}
+                </p>
               </div>
               <Package className="h-8 w-8 text-teal-600" />
             </div>
@@ -93,30 +310,40 @@ export default function FarmerDashboard() {
 
         {/* Content */}
         {selectedTab === 'add' ? (
-          <ProductForm onSubmit={(productData) => {
-            addProduct({
-              ...productData,
-              farmerId: 'current-farmer',
-              farmerName: 'John Doe'
-            });
-            setSelectedTab('active');
-          }} />
+          <ProductForm
+            onSubmit={_productData => {
+              loadAll();
+              setSelectedTab('active');
+            }}
+          />
         ) : (
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {(selectedTab === 'active' ? activeProducts : completedProducts).map(product => (
+            {(loading
+              ? []
+              : selectedTab === 'active'
+              ? activeProducts
+              : completedProducts
+            ).map(product => (
               <ProductCard key={product.id} product={product} userType="farmer" />
             ))}
-            {(selectedTab === 'active' ? activeProducts : completedProducts).length === 0 && (
-              <div className="col-span-full text-center py-12">
-                <Package className="h-16 w-16 text-green-300 mx-auto mb-4" />
-                <p className="text-xl text-green-600">
-                  {selectedTab === 'active' ? 'No active auctions' : 'No completed sales yet'}
-                </p>
-                <p className="text-green-500 mt-2">
-                  {selectedTab === 'active' ? 'Add your first product to get started!' : 'Start selling to see your completed sales here.'}
-                </p>
-              </div>
-            )}
+
+            {!loading &&
+              (selectedTab === 'active' ? activeProducts : completedProducts)
+                .length === 0 && (
+                <div className="col-span-full text-center py-12">
+                  <Package className="h-16 w-16 text-green-300 mx-auto mb-4" />
+                  <p className="text-xl text-green-600">
+                    {selectedTab === 'active'
+                      ? 'No active auctions'
+                      : 'No completed sales yet'}
+                  </p>
+                  <p className="text-green-500 mt-2">
+                    {selectedTab === 'active'
+                      ? 'Add your first product to get started!'
+                      : 'Start selling to see your completed sales here.'}
+                  </p>
+                </div>
+              )}
           </div>
         )}
       </div>
